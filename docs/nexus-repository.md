@@ -176,4 +176,6 @@ sudo chown -R 200:200 nexus/data
 
 The legacy `registry:3` service and `registry/` data directory are removed automatically by [`scripts/remove-legacy-registry.sh`](../scripts/remove-legacy-registry.sh) during setup (also run manually before migrating).
 
+For a full AI-agent or manual migration checklist, see [prompt-migrate-to-nexus.md](prompt-migrate-to-nexus.md).
+
 Images from the old registry are **not** migrated to Nexus. Re-run CI pipelines to push to `localhost:8082`, or use `skopeo copy` manually. Update any hardcoded `localhost:5000` references to `DOCKER_REGISTRY` (`localhost:8082`).

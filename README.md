@@ -122,7 +122,7 @@ The stack includes **Sonatype Nexus Repository OSS** with automated bootstrap fo
 | Docker hosted | `8082` | CI image push/pull (`DOCKER_REGISTRY`) |
 | Docker Hub proxy | `8083` | Cached public image pulls |
 
-Full setup, Maven/npm URLs, and troubleshooting: **[docs/nexus-repository.md](docs/nexus-repository.md)**.
+Full setup, Maven/npm URLs, and troubleshooting: **[docs/nexus-repository.md](docs/nexus-repository.md)**. Migration prompt: **[docs/prompt-migrate-to-nexus.md](docs/prompt-migrate-to-nexus.md)**.
 
 Because Jenkins uses the **host** Docker socket, push and pull must target **`localhost:8082`** (not the Compose service name `nexus`).
 
