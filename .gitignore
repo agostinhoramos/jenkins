@@ -1,5 +1,6 @@
 .env
 controller/home/
+controller/ssh/
 controller/logs/
 agent/workspace/
 *.log

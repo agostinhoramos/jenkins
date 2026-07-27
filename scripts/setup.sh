@@ -29,7 +29,7 @@ else
   echo "WARNING: /var/run/docker.sock not found. Using DOCKER_GID=${DOCKER_GID:-999}" >&2
 fi
 
-mkdir -p controller/home controller/logs agent/workspace
+mkdir -p controller/home controller/ssh controller/logs agent/workspace
 
 echo "==> Building images..."
 docker compose build
@@ -39,6 +39,16 @@ docker compose up -d jenkins-controller
 
 echo "==> Waiting for Jenkins to become healthy..."
 "${ROOT_DIR}/scripts/wait-for-jenkins.sh"
+
+SSH_KEY_NAME="${JENKINS_SSH_KEY_NAME:-id_ed25519}"
+SSH_PUBLIC_KEY="${ROOT_DIR}/controller/ssh/${SSH_KEY_NAME}.pub"
+if [ -f "${SSH_PUBLIC_KEY}" ]; then
+  echo "==> SSH public key (${SSH_PUBLIC_KEY}):"
+  cat "${SSH_PUBLIC_KEY}"
+  echo
+else
+  echo "WARNING: SSH public key not found at ${SSH_PUBLIC_KEY}" >&2
+fi
 
 echo "==> Fetching agent secret..."
 "${ROOT_DIR}/scripts/fetch-agent-secret.sh"

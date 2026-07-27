@@ -19,9 +19,15 @@ services:
       JAVA_OPTS: ${JENKINS_JAVA_OPTS}
       CASC_JENKINS_CONFIG: /var/jenkins_home/casc/jenkins.yaml
       JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD}
+      JENKINS_SSH_KEY_TYPE: ${JENKINS_SSH_KEY_TYPE:-ed25519}
+      JENKINS_SSH_KEY_NAME: ${JENKINS_SSH_KEY_NAME:-id_ed25519}
+      JENKINS_SSH_KEY_COMMENT: ${JENKINS_SSH_KEY_COMMENT}
+      JENKINS_SSH_KEY_PASSPHRASE: ${JENKINS_SSH_KEY_PASSPHRASE:-}
+      JENKINS_SSH_KNOWN_HOSTS: ${JENKINS_SSH_KNOWN_HOSTS:-github.com gitlab.com bitbucket.org}
 
     volumes:
       - ./controller/home:/var/jenkins_home
+      - ./controller/ssh:/var/jenkins_home/.ssh
       - ./controller/logs:/var/log/jenkins
       - /var/run/docker.sock:/var/run/docker.sock
 
@@ -60,6 +66,7 @@ services:
 
     volumes:
       - ./agent/workspace:/home/jenkins/agent
+      - ./controller/ssh:/home/jenkins/.ssh:ro
       - /var/run/docker.sock:/var/run/docker.sock
 
     group_add:

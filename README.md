@@ -48,6 +48,7 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
 │   ├── plugins.txt
 │   ├── casc/jenkins.yaml
 │   ├── home/             # Jenkins home (runtime, gitignored)
+│   ├── ssh/              # SSH keys (runtime, gitignored)
 │   └── logs/             # Jenkins logs (runtime, gitignored)
 ├── agent/
 │   ├── Dockerfile
@@ -67,6 +68,29 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
 | `JENKINS_ADMIN_PASSWORD` | Admin user password                          | `changeme`     |
 | `JENKINS_AGENT_SECRET` | Inbound agent secret (auto-filled by setup)      | empty          |
 | `DOCKER_GID`           | Host Docker socket group ID (auto-detected)      | `999`          |
+| `JENKINS_SSH_KEY_TYPE` | SSH key algorithm                                | `ed25519`      |
+| `JENKINS_SSH_KEY_NAME` | SSH key file name (without path)                 | `id_ed25519`   |
+| `JENKINS_SSH_KEY_COMMENT` | SSH key comment (required)                    | `jenkins@company.com` |
+| `JENKINS_SSH_KEY_PASSPHRASE` | SSH key passphrase (empty = none)          | empty          |
+| `JENKINS_SSH_KNOWN_HOSTS` | Git hostnames for `known_hosts` (space-separated) | `github.com gitlab.com bitbucket.org` |
+
+## SSH key
+
+On the first controller start, an ed25519 key pair is generated automatically if it does not already exist. Keys are stored on the host at `controller/ssh/` and mounted into the container at `/var/jenkins_home/.ssh`. Git host keys (`known_hosts`) are populated automatically via `ssh-keyscan` for the hosts listed in `JENKINS_SSH_KNOWN_HOSTS`.
+
+View the public key (add it as a deploy key on GitHub, GitLab, etc.):
+
+```bash
+cat controller/ssh/id_ed25519.pub
+```
+
+**GitHub:** open the repository → **Settings → Deploy keys → Add deploy key**, paste the public key, and enable read access.
+
+Configure the key comment and optional passphrase via the `JENKINS_SSH_*` variables in `.env`. An empty passphrase is the default for unattended Git access; use a passphrase in environments where that trade-off is not acceptable.
+
+The same SSH directory is mounted read-only on `jenkins-agent`, so Pipeline checkouts on agents use the same key.
+
+Back up `controller/ssh/` together with `controller/home/` — the private key is gitignored and will not be committed.
 
 ## Manual Operations
 
@@ -90,7 +114,7 @@ You can also copy the secret manually from **Manage Jenkins → Nodes → docker
 
 ### Backup
 
-Back up `controller/home/` to preserve jobs, credentials, and plugin state.
+Back up `controller/home/` and `controller/ssh/` to preserve jobs, credentials, plugin state, and SSH keys.
 
 ## Example Pipeline
 
