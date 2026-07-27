@@ -7,6 +7,9 @@ JENKINS_URL="${JENKINS_URL:-http://localhost:8080}"
 MAX_ATTEMPTS="${MAX_ATTEMPTS:-30}"
 INTERVAL="${INTERVAL:-10}"
 
+AGENT_NAME="${1:-docker-agent}"
+SECRET_VAR="${2:-JENKINS_AGENT_SECRET}"
+
 if [ ! -f "${ENV_FILE}" ]; then
   echo "ERROR: ${ENV_FILE} not found. Run setup.sh first." >&2
   exit 1
@@ -28,13 +31,14 @@ fetch_crumb() {
 
 fetch_secret_via_script() {
   local crumb="$1"
-  local groovy='import jenkins.model.Jenkins
-def computer = Jenkins.instance.getComputer("docker-agent")
+  local groovy
+  groovy="import jenkins.model.Jenkins
+def computer = Jenkins.instance.getComputer(\"${AGENT_NAME}\")
 if (computer == null) {
-  println "ERROR: Node docker-agent not found"
+  println \"ERROR: Node ${AGENT_NAME} not found\"
   System.exit(1)
 }
-println computer.getJnlpMac()'
+println computer.getJnlpMac()"
 
   curl -sf -u "admin:${JENKINS_ADMIN_PASSWORD}" \
     -H "Jenkins-Crumb: ${crumb}" \
@@ -45,7 +49,7 @@ println computer.getJnlpMac()'
 
 fetch_secret_via_jnlp() {
   curl -sf -u "admin:${JENKINS_ADMIN_PASSWORD}" \
-    "${JENKINS_URL}/computer/docker-agent/jenkins-agent.jnlp" \
+    "${JENKINS_URL}/computer/${AGENT_NAME}/jenkins-agent.jnlp" \
     | grep -o '<argument>[^<]*</argument>' \
     | head -1 \
     | sed 's/<[^>]*>//g'
@@ -54,14 +58,14 @@ fetch_secret_via_jnlp() {
 write_secret() {
   local secret="$1"
 
-  if grep -q '^JENKINS_AGENT_SECRET=' "${ENV_FILE}"; then
-    sed -i "s|^JENKINS_AGENT_SECRET=.*|JENKINS_AGENT_SECRET=${secret}|" "${ENV_FILE}"
+  if grep -q "^${SECRET_VAR}=" "${ENV_FILE}"; then
+    sed -i "s|^${SECRET_VAR}=.*|${SECRET_VAR}=${secret}|" "${ENV_FILE}"
   else
-    echo "JENKINS_AGENT_SECRET=${secret}" >> "${ENV_FILE}"
+    echo "${SECRET_VAR}=${secret}" >> "${ENV_FILE}"
   fi
 }
 
-echo "Fetching inbound agent secret for docker-agent..."
+echo "Fetching inbound agent secret for ${AGENT_NAME}..."
 
 attempt=1
 while [ "${attempt}" -le "${MAX_ATTEMPTS}" ]; do
@@ -80,14 +84,14 @@ while [ "${attempt}" -le "${MAX_ATTEMPTS}" ]; do
   if [ -n "${SECRET}" ] && [[ "${SECRET}" != ERROR:* ]] && [[ "${SECRET}" != *"<html>"* ]]; then
     SECRET="$(echo "${SECRET}" | tr -d '\r\n')"
     write_secret "${SECRET}"
-    echo "Agent secret written to ${ENV_FILE}"
+    echo "${SECRET_VAR} written to ${ENV_FILE}"
     exit 0
   fi
 
-  echo "  waiting for docker-agent node and JCasC (attempt ${attempt}/${MAX_ATTEMPTS})..."
+  echo "  waiting for ${AGENT_NAME} node and JCasC (attempt ${attempt}/${MAX_ATTEMPTS})..."
   sleep "${INTERVAL}"
   attempt=$((attempt + 1))
 done
 
-echo "ERROR: Failed to retrieve agent secret after ${MAX_ATTEMPTS} attempts." >&2
+echo "ERROR: Failed to retrieve agent secret for ${AGENT_NAME} after ${MAX_ATTEMPTS} attempts." >&2
 exit 1

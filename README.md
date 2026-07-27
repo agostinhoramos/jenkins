@@ -5,7 +5,8 @@ A fully automated Jenkins setup with a controller, an inbound WebSocket agent, D
 ## Architecture
 
 - **jenkins-controller** — Jenkins LTS (JDK 21), JCasC, plugin bootstrap, Docker socket access
-- **jenkins-agent** — Inbound agent (JDK 21) with Docker CLI, **Buildx**, WebSocket, Docker socket access
+- **jenkins-agent** (`docker-agent`) — Inbound agent (JDK 21) with Docker CLI, **Buildx**, WebSocket, Docker socket access
+- **nodejs-agent** — Inbound agent (JDK 21) with **Node.js 20**, npm, git; WebSocket (UI quality pipelines)
 - **nexus** — Sonatype Nexus Repository OSS (Docker, Maven, npm) on ports `8081`–`8083`
 - **scripts/** — Bootstrap automation for Nexus, agent secret, and Buildx verification
 
@@ -13,7 +14,8 @@ A fully automated Jenkins setup with a controller, an inbound WebSocket agent, D
 Host docker.sock
        │
        ├── jenkins-controller:8080 / :50000
-       ├── jenkins-agent (WebSocket inbound)
+       ├── jenkins-agent / docker-agent (WebSocket, Docker + Buildx)
+       ├── nodejs-agent (WebSocket, Node.js 20)
        └── nexus:8081 (UI) / :8082 (Docker push) / :8083 (Docker Hub proxy)
 ```
 
@@ -46,6 +48,7 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
 ```
 .
 ├── docker-compose.yml
+├── Dockerfile.nodejs-agent
 ├── .env.example          # copy → .env (created by setup.sh)
 ├── controller/
 │   ├── Dockerfile
@@ -58,7 +61,8 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
 │   ├── Dockerfile
 │   ├── agent-entrypoint.sh
 │   ├── docker-config/    # Buildx builder state (runtime, gitignored)
-│   └── workspace/        # Agent workspace (runtime, gitignored)
+│   ├── workspace/        # docker-agent workspace (runtime, gitignored)
+│   └── nodejs-workspace/ # nodejs-agent workspace (runtime, gitignored)
 ├── nexus/
 │   └── data/             # Nexus blob store (runtime, gitignored)
 └── scripts/
@@ -68,10 +72,12 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
     ├── bootstrap-nexus.sh
     ├── remove-legacy-registry.sh
     ├── verify-nexus.sh
-    ├── check-docker-insecure-registry.sh
-    └── verify-buildx.sh
+    ├── verify-buildx.sh
+    ├── verify-nodejs-agent.sh
+    └── check-docker-insecure-registry.sh
 ├── docs/
 │   ├── README.md         # Remote agent installation
+│   ├── nodejs-agent.md   # Node.js dedicated agent
 │   ├── nexus-repository.md
 │   └── docker-buildx.md  # Buildx pipelines and registry cache
 ```
@@ -83,7 +89,8 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
 | `TZ`                   | Timezone for both containers                     | `Europe/Lisbon`|
 | `JENKINS_JAVA_OPTS`    | JVM options (disables setup wizard)              | see `.env.example` |
 | `JENKINS_ADMIN_PASSWORD` | Admin user password                          | `changeme`     |
-| `JENKINS_AGENT_SECRET` | Inbound agent secret (auto-filled by setup)      | empty          |
+| `JENKINS_AGENT_SECRET` | Inbound secret for `docker-agent` (auto-filled)    | empty          |
+| `JENKINS_NODEJS_AGENT_SECRET` | Inbound secret for `nodejs-agent` (auto-filled) | empty          |
 | `DOCKER_GID`           | Host Docker socket group ID (auto-detected)      | `999`          |
 | `JENKINS_SSH_KEY_TYPE` | SSH key algorithm                                | `ed25519`      |
 | `JENKINS_SSH_KEY_NAME` | SSH key file name (without path)                 | `id_ed25519`   |
@@ -110,6 +117,16 @@ Verify Buildx after setup:
 
 ```bash
 ./scripts/verify-buildx.sh
+```
+
+## Node.js agent
+
+UI quality pipelines (lint, typecheck, Jest) run on **`nodejs-agent`** (Node.js 20). Docker/Buildx jobs stay on **`docker-agent`**.
+
+Full setup and pipeline examples: **[docs/nodejs-agent.md](docs/nodejs-agent.md)**.
+
+```bash
+./scripts/verify-nodejs-agent.sh
 ```
 
 ## Nexus Repository

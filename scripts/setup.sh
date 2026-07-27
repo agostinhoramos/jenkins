@@ -29,7 +29,7 @@ else
   echo "WARNING: /var/run/docker.sock not found. Using DOCKER_GID=${DOCKER_GID:-999}" >&2
 fi
 
-mkdir -p controller/home controller/ssh controller/logs agent/workspace agent/docker-config nexus/data
+mkdir -p controller/home controller/ssh controller/logs agent/workspace agent/nodejs-workspace agent/docker-config nexus/data
 
 if [ -d nexus/data ] && [ "$(stat -c '%u' nexus/data 2>/dev/null || echo 0)" != "200" ]; then
   echo "==> Setting nexus/data ownership (uid 200)..."
@@ -87,15 +87,22 @@ else
   echo "WARNING: SSH public key not found at ${SSH_PUBLIC_KEY}" >&2
 fi
 
-echo "==> Fetching agent secret..."
-"${ROOT_DIR}/scripts/fetch-agent-secret.sh"
+echo "==> Fetching docker-agent secret..."
+"${ROOT_DIR}/scripts/fetch-agent-secret.sh" docker-agent JENKINS_AGENT_SECRET
 
-echo "==> Starting Jenkins agent..."
-docker compose up -d jenkins-agent
+echo "==> Fetching nodejs-agent secret..."
+"${ROOT_DIR}/scripts/fetch-agent-secret.sh" nodejs-agent JENKINS_NODEJS_AGENT_SECRET
 
-echo "==> Verifying Docker Buildx on agent..."
+echo "==> Starting Jenkins agents..."
+docker compose up -d jenkins-agent nodejs-agent
+
+echo "==> Verifying Docker Buildx on docker-agent..."
 sleep 5
 "${ROOT_DIR}/scripts/verify-buildx.sh"
+
+echo "==> Verifying Node.js on nodejs-agent..."
+sleep 5
+"${ROOT_DIR}/scripts/verify-nodejs-agent.sh"
 
 echo
 echo "Setup complete."
@@ -110,7 +117,10 @@ echo
 echo "Verify Nexus:"
 echo "  ./scripts/verify-nexus.sh"
 echo
-echo "Verify buildx:"
+echo "Verify buildx (docker-agent):"
 echo "  ./scripts/verify-buildx.sh"
 echo
-echo "Manage Jenkins -> Nodes -> docker-agent should show the agent as online."
+echo "Verify Node.js (nodejs-agent):"
+echo "  ./scripts/verify-nodejs-agent.sh"
+echo
+echo "Manage Jenkins -> Nodes -> docker-agent and nodejs-agent should show online."

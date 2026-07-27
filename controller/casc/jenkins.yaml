@@ -33,6 +33,15 @@ jenkins:
         launcher:
           inbound:
             webSocket: true
+    - permanent:
+        name: "nodejs-agent"
+        remoteFS: "/home/jenkins/agent"
+        numExecutors: 2
+        labelString: "nodejs-agent"
+        mode: NORMAL
+        launcher:
+          inbound:
+            webSocket: true
 
 unclassified:
   location:

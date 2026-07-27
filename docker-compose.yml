@@ -107,5 +107,31 @@ services:
     networks:
       - jenkins
 
+  nodejs-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.nodejs-agent
+    image: jenkins-nodejs-agent:local
+    container_name: nodejs-agent
+    restart: unless-stopped
+
+    depends_on:
+      jenkins-controller:
+        condition: service_healthy
+
+    environment:
+      TZ: ${TZ}
+      JENKINS_URL: http://jenkins-controller:8080
+      JENKINS_SECRET: ${JENKINS_NODEJS_AGENT_SECRET}
+      JENKINS_AGENT_NAME: nodejs-agent
+      JENKINS_WEB_SOCKET: "true"
+
+    volumes:
+      - ./agent/nodejs-workspace:/home/jenkins/agent
+      - ./controller/ssh:/home/jenkins/.ssh:ro
+
+    networks:
+      - jenkins
+
 networks:
   jenkins:

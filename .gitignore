@@ -3,6 +3,7 @@ controller/home/
 controller/ssh/
 controller/logs/
 agent/workspace/
+agent/nodejs-workspace/
 agent/docker-config/
 nexus/data/
 *.log
