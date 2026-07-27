@@ -1,0 +1,72 @@
+
+services:
+  jenkins-controller:
+    build:
+      context: ./controller
+      args:
+        DOCKER_GID: ${DOCKER_GID:-999}
+    image: jenkins-controller:local
+    container_name: jenkins-controller
+    restart: unless-stopped
+    hostname: jenkins-controller
+
+    ports:
+      - "8080:8080"
+      - "50000:50000"
+
+    environment:
+      TZ: ${TZ}
+      JAVA_OPTS: ${JENKINS_JAVA_OPTS}
+      CASC_JENKINS_CONFIG: /var/jenkins_home/casc/jenkins.yaml
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD}
+
+    volumes:
+      - ./controller/home:/var/jenkins_home
+      - ./controller/logs:/var/log/jenkins
+      - /var/run/docker.sock:/var/run/docker.sock
+
+    group_add:
+      - "${DOCKER_GID:-999}"
+
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/login || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+
+    networks:
+      - jenkins
+
+  jenkins-agent:
+    build:
+      context: ./agent
+      args:
+        DOCKER_GID: ${DOCKER_GID:-999}
+    image: jenkins-agent:local
+    container_name: jenkins-agent
+    restart: unless-stopped
+
+    depends_on:
+      jenkins-controller:
+        condition: service_healthy
+
+    environment:
+      TZ: ${TZ}
+      JENKINS_URL: http://jenkins-controller:8080
+      JENKINS_SECRET: ${JENKINS_AGENT_SECRET}
+      JENKINS_AGENT_NAME: docker-agent
+      JENKINS_WEB_SOCKET: "true"
+
+    volumes:
+      - ./agent/workspace:/home/jenkins/agent
+      - /var/run/docker.sock:/var/run/docker.sock
+
+    group_add:
+      - "${DOCKER_GID:-999}"
+
+    networks:
+      - jenkins
+
+networks:
+  jenkins:

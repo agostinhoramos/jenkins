@@ -1,0 +1,5 @@
+.env
+controller/home/
+controller/logs/
+agent/workspace/
+*.log
