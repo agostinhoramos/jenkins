@@ -285,6 +285,22 @@ pipeline {
 
 ---
 
+## Docker Registry (remote agents)
+
+If remote agents use the host `docker.sock` and push images to the central registry in this stack, the **host Docker daemon on each agent machine** must also allow the registry as an insecure registry.
+
+Example for a registry at `192.168.1.10:5000` on the agent host:
+
+```json
+{
+  "insecure-registries": ["192.168.1.10:5000"]
+}
+```
+
+Use the controller's reachable IP/hostname instead of `localhost` when pushing from a remote machine. Registry credentials are configured on the Jenkins controller (`docker-registry-credentials`); use the same username and password in Pipeline `docker login` steps.
+
+---
+
 ## Troubleshooting
 
 ### Agent offline

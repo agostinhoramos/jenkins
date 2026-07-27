@@ -3,4 +3,6 @@ controller/home/
 controller/ssh/
 controller/logs/
 agent/workspace/
+registry/data/
+registry/auth/htpasswd
 *.log

@@ -29,10 +29,32 @@ else
   echo "WARNING: /var/run/docker.sock not found. Using DOCKER_GID=${DOCKER_GID:-999}" >&2
 fi
 
-mkdir -p controller/home controller/ssh controller/logs agent/workspace
+mkdir -p controller/home controller/ssh controller/logs agent/workspace registry/data registry/auth
+
+echo "==> Preparing Docker Registry..."
+"${ROOT_DIR}/scripts/ensure-registry-auth.sh"
+"${ROOT_DIR}/scripts/check-docker-insecure-registry.sh"
 
 echo "==> Building images..."
 docker compose build
+
+echo "==> Starting Docker Registry..."
+docker compose up -d registry
+
+echo "==> Waiting for Docker Registry to become healthy..."
+REGISTRY_TIMEOUT="${REGISTRY_TIMEOUT:-120}"
+REGISTRY_ELAPSED=0
+until docker compose ps registry 2>/dev/null | grep -q "(healthy)"; do
+  if [ "${REGISTRY_ELAPSED}" -ge "${REGISTRY_TIMEOUT}" ]; then
+    echo "ERROR: Docker Registry did not become healthy within ${REGISTRY_TIMEOUT}s." >&2
+    docker compose logs registry 2>&1 | tail -20
+    exit 1
+  fi
+  sleep 5
+  REGISTRY_ELAPSED=$((REGISTRY_ELAPSED + 5))
+  echo "  still waiting... (${REGISTRY_ELAPSED}s)"
+done
+echo "Docker Registry is healthy."
 
 echo "==> Starting Jenkins controller..."
 docker compose up -d jenkins-controller
@@ -58,9 +80,14 @@ docker compose up -d jenkins-agent
 
 echo
 echo "Setup complete."
-echo "  URL:      http://localhost:8080"
-echo "  User:     admin"
-echo "  Password: ${JENKINS_ADMIN_PASSWORD}"
+echo "  Jenkins URL:  http://localhost:8080"
+echo "  User:         admin"
+echo "  Password:     ${JENKINS_ADMIN_PASSWORD}"
+echo "  Registry:     ${DOCKER_REGISTRY:-localhost:5000}"
+echo "  Registry user:  ${REGISTRY_USER:-jenkins}"
+echo
+echo "Verify the registry:"
+echo "  curl -u ${REGISTRY_USER:-jenkins}:\${REGISTRY_PASSWORD} http://localhost:${DOCKER_REGISTRY_PORT:-5000}/v2/_catalog"
 echo
 echo "Verify the agent:"
 echo "  docker compose ps"

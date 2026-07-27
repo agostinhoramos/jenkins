@@ -15,6 +15,12 @@ jenkins:
     loggedInUsersCanDoAnything:
       allowAnonymousRead: false
 
+  globalNodeProperties:
+    - envVars:
+        env:
+          - key: DOCKER_REGISTRY
+            value: "${DOCKER_REGISTRY:-localhost:5000}"
+
   nodes:
     - permanent:
         name: "docker-agent"
@@ -33,4 +39,10 @@ unclassified:
 credentials:
   system:
     domainCredentials:
-      - credentials: []
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: "docker-registry-credentials"
+              username: "${REGISTRY_USER}"
+              password: "${REGISTRY_PASSWORD}"
+              description: "Local Docker Registry (htpasswd)"

@@ -6,20 +6,23 @@ A fully automated Jenkins setup with a controller, an inbound WebSocket agent, D
 
 - **jenkins-controller** — Jenkins LTS (JDK 21), JCasC, plugin bootstrap, Docker socket access
 - **jenkins-agent** — Inbound agent (JDK 21) connected via WebSocket, Docker socket access
-- **scripts/** — Bootstrap automation for agent secret retrieval
+- **docker-registry** — Official Docker Registry v3 (HTTP, htpasswd auth) on port `5000`
+- **scripts/** — Bootstrap automation for agent secret and registry auth
 
 ```
 Host docker.sock
        │
        ├── jenkins-controller:8080 / :50000
-       └── jenkins-agent (WebSocket inbound)
+       ├── jenkins-agent (WebSocket inbound)
+       └── docker-registry:5000 (push/pull via localhost:5000)
 ```
 
 ## Prerequisites
 
 - Docker Engine with Compose v2
 - Access to `/var/run/docker.sock` (your user must be in the host `docker` group, or run with sufficient permissions)
-- Ports `8080` and `50000` available on the host
+- Ports `8080`, `50000`, and `5000` available on the host
+- Host Docker configured for the local registry (see [Docker Registry](#docker-registry))
 
 ## Quick Start
 
@@ -53,10 +56,15 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
 ├── agent/
 │   ├── Dockerfile
 │   └── workspace/        # Agent workspace (runtime, gitignored)
+├── registry/
+│   ├── auth/             # htpasswd (runtime, gitignored)
+│   └── data/             # Image layers (runtime, gitignored)
 └── scripts/
     ├── setup.sh
     ├── wait-for-jenkins.sh
-    └── fetch-agent-secret.sh
+    ├── fetch-agent-secret.sh
+    ├── ensure-registry-auth.sh
+    └── check-docker-insecure-registry.sh
 ```
 
 ## Environment Variables
@@ -73,6 +81,74 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
 | `JENKINS_SSH_KEY_COMMENT` | SSH key comment (required)                    | `jenkins@company.com` |
 | `JENKINS_SSH_KEY_PASSPHRASE` | SSH key passphrase (empty = none)          | empty          |
 | `JENKINS_SSH_KNOWN_HOSTS` | Git hostnames for `known_hosts` (space-separated) | `github.com gitlab.com bitbucket.org` |
+| `DOCKER_REGISTRY`      | Registry address for push/pull (use host port)     | `localhost:5000` |
+| `DOCKER_REGISTRY_PORT`   | Published registry port on the host                | `5000`         |
+| `REGISTRY_USER`          | Registry htpasswd username                       | `jenkins`      |
+| `REGISTRY_PASSWORD`      | Registry htpasswd password                       | `changeme`     |
+| `REGISTRY_AUTH_REALM`    | Registry auth realm string                       | `Registry Realm` |
+
+## Docker Registry
+
+The stack includes the official **Docker Registry v3** with htpasswd authentication. Image data is stored in `registry/data/`.
+
+Because Jenkins uses the **host** Docker socket, push and pull must target **`localhost:5000`** (not the Compose service name `docker-registry`).
+
+### Host prerequisite
+
+Add the registry to the host Docker daemon insecure registries list (HTTP only):
+
+```json
+{
+  "insecure-registries": ["localhost:5000", "127.0.0.1:5000"]
+}
+```
+
+Save as `/etc/docker/daemon.json`, then restart Docker:
+
+```bash
+sudo systemctl restart docker
+```
+
+Run `./scripts/check-docker-insecure-registry.sh` to verify the configuration.
+
+### Verify the registry
+
+```bash
+curl -u jenkins:changeme http://localhost:5000/v2/
+curl -u jenkins:changeme http://localhost:5000/v2/_catalog
+```
+
+### Jenkins credentials
+
+JCasC creates a global credential **`docker-registry-credentials`** (username/password from `REGISTRY_USER` / `REGISTRY_PASSWORD`). The global environment variable **`DOCKER_REGISTRY`** is available in all Pipelines.
+
+### Example Pipeline (build and push)
+
+```groovy
+pipeline {
+  agent { label 'docker-agent' }
+  environment {
+    IMAGE = "${env.DOCKER_REGISTRY}/myapp:${env.BUILD_NUMBER}"
+  }
+  stages {
+    stage('Build and push') {
+      steps {
+        withCredentials([usernamePassword(
+          credentialsId: 'docker-registry-credentials',
+          usernameVariable: 'REG_USER',
+          passwordVariable: 'REG_PASS'
+        )]) {
+          sh 'echo "$REG_PASS" | docker login "$DOCKER_REGISTRY" -u "$REG_USER" --password-stdin'
+          sh 'docker build -t "$IMAGE" .'
+          sh 'docker push "$IMAGE"'
+        }
+      }
+    }
+  }
+}
+```
+
+Back up `registry/data/` together with Jenkins data if you need to preserve pushed images.
 
 ## SSH key
 
@@ -114,7 +190,7 @@ You can also copy the secret manually from **Manage Jenkins → Nodes → docker
 
 ### Backup
 
-Back up `controller/home/` and `controller/ssh/` to preserve jobs, credentials, plugin state, and SSH keys.
+Back up `controller/home/`, `controller/ssh/`, and `registry/data/` to preserve jobs, credentials, SSH keys, and registry images.
 
 ## Example Pipeline
 
@@ -161,6 +237,10 @@ Then rebuild: `docker compose build && docker compose up -d`
 ### First boot is slow
 
 On the first start, Jenkins installs plugins from `controller/plugins.txt`. This can take several minutes. The healthcheck allows up to 120 seconds before counting retries.
+
+### Registry push fails (HTTP / insecure)
+
+Ensure `/etc/docker/daemon.json` lists `localhost:5000` under `insecure-registries` and Docker has been restarted. Run `./scripts/check-docker-insecure-registry.sh`.
 
 ### JCasC not applied
 
