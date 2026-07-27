@@ -29,7 +29,7 @@ else
   echo "WARNING: /var/run/docker.sock not found. Using DOCKER_GID=${DOCKER_GID:-999}" >&2
 fi
 
-mkdir -p controller/home controller/ssh controller/logs agent/workspace registry/data registry/auth
+mkdir -p controller/home controller/ssh controller/logs agent/workspace agent/docker-config registry/data registry/auth
 
 echo "==> Preparing Docker Registry..."
 "${ROOT_DIR}/scripts/ensure-registry-auth.sh"
@@ -78,6 +78,10 @@ echo "==> Fetching agent secret..."
 echo "==> Starting Jenkins agent..."
 docker compose up -d jenkins-agent
 
+echo "==> Verifying Docker Buildx on agent..."
+sleep 5
+"${ROOT_DIR}/scripts/verify-buildx.sh"
+
 echo
 echo "Setup complete."
 echo "  Jenkins URL:  http://localhost:8080"
@@ -89,8 +93,7 @@ echo
 echo "Verify the registry:"
 echo "  curl -u ${REGISTRY_USER:-jenkins}:\${REGISTRY_PASSWORD} http://localhost:${DOCKER_REGISTRY_PORT:-5000}/v2/_catalog"
 echo
-echo "Verify the agent:"
-echo "  docker compose ps"
-echo "  docker compose logs -f jenkins-agent"
+echo "Verify buildx:"
+echo "  ./scripts/verify-buildx.sh"
 echo
 echo "Manage Jenkins -> Nodes -> docker-agent should show the agent as online."

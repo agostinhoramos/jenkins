@@ -94,9 +94,11 @@ services:
       JENKINS_AGENT_NAME: docker-agent
       JENKINS_WEB_SOCKET: "true"
       DOCKER_REGISTRY: ${DOCKER_REGISTRY:-localhost:5000}
+      BUILDX_BUILDER: ${BUILDX_BUILDER:-jenkins-ci}
 
     volumes:
       - ./agent/workspace:/home/jenkins/agent
+      - ./agent/docker-config:/home/jenkins/.docker
       - ./controller/ssh:/home/jenkins/.ssh:ro
       - /var/run/docker.sock:/var/run/docker.sock
 

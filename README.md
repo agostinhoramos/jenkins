@@ -5,7 +5,7 @@ A fully automated Jenkins setup with a controller, an inbound WebSocket agent, D
 ## Architecture
 
 - **jenkins-controller** — Jenkins LTS (JDK 21), JCasC, plugin bootstrap, Docker socket access
-- **jenkins-agent** — Inbound agent (JDK 21) connected via WebSocket, Docker socket access
+- **jenkins-agent** — Inbound agent (JDK 21) with Docker CLI, **Buildx**, WebSocket, Docker socket access
 - **docker-registry** — Official Docker Registry v3 (HTTP, htpasswd auth) on port `5000`
 - **scripts/** — Bootstrap automation for agent secret and registry auth
 
@@ -55,6 +55,8 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
 │   └── logs/             # Jenkins logs (runtime, gitignored)
 ├── agent/
 │   ├── Dockerfile
+│   ├── agent-entrypoint.sh
+│   ├── docker-config/    # Buildx builder state (runtime, gitignored)
 │   └── workspace/        # Agent workspace (runtime, gitignored)
 ├── registry/
 │   ├── auth/             # htpasswd (runtime, gitignored)
@@ -64,7 +66,11 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
     ├── wait-for-jenkins.sh
     ├── fetch-agent-secret.sh
     ├── ensure-registry-auth.sh
-    └── check-docker-insecure-registry.sh
+    ├── check-docker-insecure-registry.sh
+    └── verify-buildx.sh
+├── docs/
+│   ├── README.md         # Remote agent installation
+│   └── docker-buildx.md  # Buildx pipelines and registry cache
 ```
 
 ## Environment Variables
@@ -86,6 +92,19 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
 | `REGISTRY_USER`          | Registry htpasswd username                       | `jenkins`      |
 | `REGISTRY_PASSWORD`      | Registry htpasswd password                       | `changeme`     |
 | `REGISTRY_AUTH_REALM`    | Registry auth realm string                       | `Registry Realm` |
+| `BUILDX_BUILDER`         | Buildx builder name bootstrapped on the agent    | `jenkins-ci`   |
+
+## Docker Buildx
+
+The agent image includes Docker Buildx and bootstraps the configured builder (default `jenkins-ci`) on start. Use Buildx in Pipelines for BuildKit features, multi-stage builds, and registry layer cache.
+
+Full setup, cache behaviour, and troubleshooting: **[docs/docker-buildx.md](docs/docker-buildx.md)**.
+
+Verify Buildx after setup:
+
+```bash
+./scripts/verify-buildx.sh
+```
 
 ## Docker Registry
 
@@ -122,13 +141,15 @@ curl -u jenkins:changeme http://localhost:5000/v2/_catalog
 
 JCasC creates a global credential **`docker-registry-credentials`** (username/password from `REGISTRY_USER` / `REGISTRY_PASSWORD`). The global environment variable **`DOCKER_REGISTRY`** is available in all Pipelines.
 
-### Example Pipeline (build and push)
+### Example Pipeline (buildx, cache, and push)
 
 ```groovy
 pipeline {
   agent { label 'docker-agent' }
   environment {
-    IMAGE = "${env.DOCKER_REGISTRY}/myapp:${env.BUILD_NUMBER}"
+    IMAGE_NAME = 'myapp'
+    IMAGE = "${env.DOCKER_REGISTRY}/${env.IMAGE_NAME}:${env.BUILD_NUMBER}"
+    CACHE_REF = "${env.DOCKER_REGISTRY}/${env.IMAGE_NAME}:latest"
   }
   stages {
     stage('Build and push') {
@@ -138,9 +159,20 @@ pipeline {
           usernameVariable: 'REG_USER',
           passwordVariable: 'REG_PASS'
         )]) {
-          sh 'echo "$REG_PASS" | docker login "$DOCKER_REGISTRY" -u "$REG_USER" --password-stdin'
-          sh 'docker build -t "$IMAGE" .'
-          sh 'docker push "$IMAGE"'
+          sh '''
+            echo "$REG_PASS" | docker login "$DOCKER_REGISTRY" -u "$REG_USER" --password-stdin
+            docker pull "$CACHE_REF" || true
+            docker buildx build \
+              --builder "${BUILDX_BUILDER:-jenkins-ci}" \
+              --cache-from "type=registry,ref=$CACHE_REF" \
+              --build-arg BUILDKIT_INLINE_CACHE=1 \
+              --load \
+              -t "$IMAGE" \
+              -t "${DOCKER_REGISTRY}/${IMAGE_NAME}:latest" \
+              .
+            docker push "$IMAGE"
+            docker push "${DOCKER_REGISTRY}/${IMAGE_NAME}:latest"
+          '''
         }
       }
     }
@@ -241,6 +273,17 @@ On the first start, Jenkins installs plugins from `controller/plugins.txt`. This
 ### Registry push fails (HTTP / insecure)
 
 Ensure `/etc/docker/daemon.json` lists `localhost:5000` under `insecure-registries` and Docker has been restarted. Run `./scripts/check-docker-insecure-registry.sh`.
+
+### Buildx missing or builder not found
+
+Rebuild the agent and verify:
+
+```bash
+docker compose build jenkins-agent && docker compose up -d jenkins-agent
+./scripts/verify-buildx.sh
+```
+
+See [docs/docker-buildx.md](docs/docker-buildx.md) for BuildKit cache mounts and multi-stage build errors.
 
 ### JCasC not applied
 
