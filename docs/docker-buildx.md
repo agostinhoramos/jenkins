@@ -1,22 +1,22 @@
 # Docker Buildx on Jenkins agents
 
-This document describes how this stack supports **Docker Buildx** pipelines: multi-stage builds, registry layer cache, and push to the local registry. The agent image installs Buildx and bootstraps a named builder at container start.
+This document describes how this stack supports **Docker Buildx** pipelines: multi-stage builds, registry layer cache, and push to Nexus Docker hosted. The agent image installs Buildx and bootstraps a named builder at container start.
 
 ## Overview
 
 | Component | Purpose |
 |-----------|---------|
 | Jenkins controller | Runs Pipeline jobs from SCM |
-| Jenkins agent (`docker-agent`) | Executes `docker buildx build` and pushes to the local registry |
+| Jenkins agent (`docker-agent`) | Executes `docker buildx build` and pushes to Nexus |
 | Docker Engine + **buildx** | BuildKit builds; multi-stage Dockerfiles can target specific stages |
-| Local registry (`localhost:5000`) | Stores images for layer cache and deployment |
-| Jenkins credential `docker-registry-credentials` | Username/password for `http://localhost:5000` |
+| Nexus Docker hosted (`localhost:8082`) | Stores images for layer cache and deployment |
+| Jenkins credential `docker-registry-credentials` | Username/password for Docker login |
 
-All of the above are defined in [`docker-compose.yml`](../docker-compose.yml) in this repository.
+All of the above are defined in [`docker-compose.yml`](../docker-compose.yml) in this repository. See [nexus-repository.md](nexus-repository.md) for full Nexus setup.
 
 ## Quick start
 
-1. Start the full stack (registry, controller, agent):
+1. Start the full stack (Nexus, controller, agent):
 
 ```bash
 cd /path/to/jenkins
@@ -28,6 +28,7 @@ chmod +x scripts/*.sh
 
 ```bash
 docker compose ps
+./scripts/verify-nexus.sh
 ./scripts/verify-buildx.sh
 ```
 
@@ -44,19 +45,24 @@ See also: [Installing agents on other machines](README.md) if you add remote bui
 |---------|---------|----------|
 | Jenkins controller | UI and pipeline orchestration | Web UI at `:8080` |
 | Jenkins agent | Label `docker-agent`; runs `docker buildx build` | Connected to controller |
-| Docker registry | `localhost:5000` — image cache and push target | `registry:3` on port 5000 |
+| Nexus Docker hosted | `localhost:8082` — image cache and push target | `sonatype/nexus3` |
 
 Typical pipelines push to `${DOCKER_REGISTRY}/<image>:latest` and use that tag for `--cache-from`.
 
 ### Insecure registry (required)
 
-The Jenkins agent uses the **host** Docker socket. Push/pull to `http://localhost:5000` requires TLS to be disabled for that registry on the **host**.
+The Jenkins agent uses the **host** Docker socket. Push/pull to `http://localhost:8082` requires TLS to be disabled for that connector on the **host**.
 
 Add to `/etc/docker/daemon.json` on the CI host:
 
 ```json
 {
-  "insecure-registries": ["localhost:5000", "127.0.0.1:5000"]
+  "insecure-registries": [
+    "localhost:8082",
+    "127.0.0.1:8082",
+    "localhost:8083",
+    "127.0.0.1:8083"
+  ]
 }
 ```
 
@@ -110,11 +116,11 @@ export IMAGE=myapp
 export DOCKERFILE=Dockerfile
 export BUILD_CONTEXT=.
 
-docker pull "localhost:5000/${IMAGE}:latest" || true
+docker pull "localhost:8082/${IMAGE}:latest" || true
 docker exec jenkins-agent docker buildx build \
   --builder "${BUILDX_BUILDER:-jenkins-ci}" \
   --file "${DOCKERFILE}" \
-  --cache-from "type=registry,ref=localhost:5000/${IMAGE}:latest" \
+  --cache-from "type=registry,ref=localhost:8082/${IMAGE}:latest" \
   --build-arg BUILDKIT_INLINE_CACHE=1 \
   --load \
   -t "${IMAGE}:test" \
@@ -171,8 +177,8 @@ docker compose build jenkins-agent && docker compose up -d jenkins-agent
 ### `denied: requested access to the resource is denied` on push
 
 - Check `docker-registry-credentials` in Jenkins (**Manage Jenkins → Credentials**)
-- Confirm `insecure-registries` includes `localhost:5000` on the host
-- Test manually: `docker login localhost:5000 -u jenkins -p changeme`
+- Confirm `insecure-registries` includes `localhost:8082` on the host
+- Test manually: `docker login localhost:8082 -u jenkins -p changeme`
 
 ### `failed to solve: ... RUN --mount=type=cache`
 
@@ -188,7 +194,8 @@ See the main [README.md](../README.md) troubleshooting section and [docs/README.
 
 ## Related files
 
-- [`docker-compose.yml`](../docker-compose.yml) — controller, agent, registry
+- [`docker-compose.yml`](../docker-compose.yml) — controller, agent, Nexus
+- [`docs/nexus-repository.md`](nexus-repository.md) — Nexus setup and Maven/npm
 - [`agent/Dockerfile`](../agent/Dockerfile) — Docker CLI + Buildx
 - [`agent/agent-entrypoint.sh`](../agent/agent-entrypoint.sh) — builder bootstrap
 - [`controller/casc/jenkins.yaml`](../controller/casc/jenkins.yaml) — credentials and global env

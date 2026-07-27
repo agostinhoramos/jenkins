@@ -19,7 +19,9 @@ jenkins:
     - envVars:
         env:
           - key: DOCKER_REGISTRY
-            value: "${DOCKER_REGISTRY:-localhost:5000}"
+            value: "${DOCKER_REGISTRY:-localhost:8082}"
+          - key: NEXUS_URL
+            value: "${NEXUS_URL:-http://localhost:8081}"
 
   nodes:
     - permanent:
@@ -45,4 +47,4 @@ credentials:
               id: "docker-registry-credentials"
               username: "${REGISTRY_USER}"
               password: "${REGISTRY_PASSWORD}"
-              description: "Local Docker Registry (htpasswd)"
+              description: "Nexus Docker registry (hosted)"

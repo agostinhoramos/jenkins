@@ -2,7 +2,7 @@
 
 This guide explains how to connect **inbound agents** (WebSocket) to a Jenkins controller that is already running — for example, the stack defined in [`docker-compose.yml`](../docker-compose.yml) at the project root.
 
-For **Buildx** pipelines (registry cache, multi-stage builds), see [docker-buildx.md](docker-buildx.md). Remote agents must install **docker-buildx-plugin** and configure `insecure-registries` if they push to the central registry.
+For **Buildx** pipelines and **Nexus Repository** (Docker, Maven, npm), see [docker-buildx.md](docker-buildx.md) and [nexus-repository.md](nexus-repository.md). Remote agents must install **docker-buildx-plugin** and configure `insecure-registries` for ports `8082` and `8083` if they push to the central registry.
 
 ## Overview
 
@@ -291,11 +291,11 @@ pipeline {
 
 If remote agents use the host `docker.sock` and push images to the central registry in this stack, the **host Docker daemon on each agent machine** must also allow the registry as an insecure registry.
 
-Example for a registry at `192.168.1.10:5000` on the agent host:
+Example for a registry at `192.168.1.10:8082` on the agent host:
 
 ```json
 {
-  "insecure-registries": ["192.168.1.10:5000"]
+  "insecure-registries": ["192.168.1.10:8082", "192.168.1.10:8083"]
 }
 ```
 

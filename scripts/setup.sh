@@ -29,32 +29,47 @@ else
   echo "WARNING: /var/run/docker.sock not found. Using DOCKER_GID=${DOCKER_GID:-999}" >&2
 fi
 
-mkdir -p controller/home controller/ssh controller/logs agent/workspace agent/docker-config registry/data registry/auth
+mkdir -p controller/home controller/ssh controller/logs agent/workspace agent/docker-config nexus/data
 
-echo "==> Preparing Docker Registry..."
-"${ROOT_DIR}/scripts/ensure-registry-auth.sh"
+if [ -d nexus/data ] && [ "$(stat -c '%u' nexus/data 2>/dev/null || echo 0)" != "200" ]; then
+  echo "==> Setting nexus/data ownership (uid 200)..."
+  if chown -R 200:200 nexus/data 2>/dev/null; then
+    echo "nexus/data ownership updated."
+  else
+    echo "WARNING: Could not chown nexus/data to 200:200. Run: sudo chown -R 200:200 nexus/data" >&2
+  fi
+fi
+
+echo "==> Removing legacy Docker Registry before Nexus..."
+"${ROOT_DIR}/scripts/remove-legacy-registry.sh"
+
+echo "==> Checking Docker insecure-registries for Nexus..."
 "${ROOT_DIR}/scripts/check-docker-insecure-registry.sh"
 
 echo "==> Building images..."
 docker compose build
 
-echo "==> Starting Docker Registry..."
-docker compose up -d registry
+echo "==> Starting Nexus Repository..."
+docker compose up -d nexus
 
-echo "==> Waiting for Docker Registry to become healthy..."
-REGISTRY_TIMEOUT="${REGISTRY_TIMEOUT:-120}"
-REGISTRY_ELAPSED=0
-until docker compose ps registry 2>/dev/null | grep -q "(healthy)"; do
-  if [ "${REGISTRY_ELAPSED}" -ge "${REGISTRY_TIMEOUT}" ]; then
-    echo "ERROR: Docker Registry did not become healthy within ${REGISTRY_TIMEOUT}s." >&2
-    docker compose logs registry 2>&1 | tail -20
+echo "==> Waiting for Nexus to become healthy..."
+NEXUS_TIMEOUT="${NEXUS_TIMEOUT:-300}"
+NEXUS_ELAPSED=0
+until docker compose ps nexus 2>/dev/null | grep -q "(healthy)"; do
+  if [ "${NEXUS_ELAPSED}" -ge "${NEXUS_TIMEOUT}" ]; then
+    echo "ERROR: Nexus did not become healthy within ${NEXUS_TIMEOUT}s." >&2
+    docker compose logs nexus 2>&1 | tail -30
     exit 1
   fi
-  sleep 5
-  REGISTRY_ELAPSED=$((REGISTRY_ELAPSED + 5))
-  echo "  still waiting... (${REGISTRY_ELAPSED}s)"
+  sleep 10
+  NEXUS_ELAPSED=$((NEXUS_ELAPSED + 10))
+  echo "  still waiting... (${NEXUS_ELAPSED}s)"
 done
-echo "Docker Registry is healthy."
+echo "Nexus is healthy."
+
+echo "==> Bootstrapping Nexus repositories and CI user..."
+"${ROOT_DIR}/scripts/bootstrap-nexus.sh"
+"${ROOT_DIR}/scripts/verify-nexus.sh"
 
 echo "==> Starting Jenkins controller..."
 docker compose up -d jenkins-controller
@@ -84,14 +99,16 @@ sleep 5
 
 echo
 echo "Setup complete."
-echo "  Jenkins URL:  http://localhost:8080"
-echo "  User:         admin"
-echo "  Password:     ${JENKINS_ADMIN_PASSWORD}"
-echo "  Registry:     ${DOCKER_REGISTRY:-localhost:5000}"
-echo "  Registry user:  ${REGISTRY_USER:-jenkins}"
+echo "  Jenkins URL:   http://localhost:8080"
+echo "  Nexus UI:      http://localhost:${NEXUS_PORT:-8081}"
+echo "  Docker push:   ${DOCKER_REGISTRY:-localhost:8082}"
+echo "  Docker proxy:  localhost:${NEXUS_DOCKER_PROXY_PORT:-8083}"
+echo "  User (both):   admin / ${JENKINS_ADMIN_PASSWORD} (Jenkins)"
+echo "                 admin / ${NEXUS_ADMIN_PASSWORD:-changeme} (Nexus)"
+echo "  CI user:       ${REGISTRY_USER:-jenkins}"
 echo
-echo "Verify the registry:"
-echo "  curl -u ${REGISTRY_USER:-jenkins}:\${REGISTRY_PASSWORD} http://localhost:${DOCKER_REGISTRY_PORT:-5000}/v2/_catalog"
+echo "Verify Nexus:"
+echo "  ./scripts/verify-nexus.sh"
 echo
 echo "Verify buildx:"
 echo "  ./scripts/verify-buildx.sh"

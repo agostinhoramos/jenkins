@@ -4,6 +4,5 @@ controller/ssh/
 controller/logs/
 agent/workspace/
 agent/docker-config/
-registry/data/
-registry/auth/htpasswd
+nexus/data/
 *.log

@@ -10,7 +10,9 @@ if [ -f "${ENV_FILE}" ]; then
   source "${ENV_FILE}"
 fi
 
-REGISTRY_HOST="${DOCKER_REGISTRY:-localhost:5000}"
+NEXUS_DOCKER_PORT="${NEXUS_DOCKER_PORT:-8082}"
+NEXUS_DOCKER_PROXY_PORT="${NEXUS_DOCKER_PROXY_PORT:-8083}"
+DOCKER_REGISTRY="${DOCKER_REGISTRY:-localhost:${NEXUS_DOCKER_PORT}}"
 
 check_insecure_registry() {
   local host="$1"
@@ -21,21 +23,34 @@ check_insecure_registry() {
     && grep -q "${host}" "${DAEMON_JSON}" 2>/dev/null
 }
 
-if check_insecure_registry "${REGISTRY_HOST}" \
-    || check_insecure_registry "127.0.0.1:${DOCKER_REGISTRY_PORT:-5000}" \
-    || check_insecure_registry "localhost:${DOCKER_REGISTRY_PORT:-5000}"; then
-  echo "Host Docker daemon has insecure-registries configured."
-  exit 0
-fi
+HOSTS=(
+  "${DOCKER_REGISTRY}"
+  "localhost:${NEXUS_DOCKER_PORT}"
+  "127.0.0.1:${NEXUS_DOCKER_PORT}"
+  "localhost:${NEXUS_DOCKER_PROXY_PORT}"
+  "127.0.0.1:${NEXUS_DOCKER_PROXY_PORT}"
+)
 
-echo "WARNING: ${REGISTRY_HOST} is not listed in ${DAEMON_JSON} insecure-registries." >&2
+for host in "${HOSTS[@]}"; do
+  if check_insecure_registry "${host}"; then
+    echo "Host Docker daemon has insecure-registries configured for ${host}."
+    exit 0
+  fi
+done
+
+echo "WARNING: Nexus Docker connectors are not listed in ${DAEMON_JSON} insecure-registries." >&2
 echo "Docker push/pull over HTTP will fail until you configure the host daemon:" >&2
 echo >&2
-cat >&2 <<'EOF'
+cat >&2 <<EOF
 Add or merge into /etc/docker/daemon.json:
 
 {
-  "insecure-registries": ["localhost:5000", "127.0.0.1:5000"]
+  "insecure-registries": [
+    "localhost:${NEXUS_DOCKER_PORT}",
+    "127.0.0.1:${NEXUS_DOCKER_PORT}",
+    "localhost:${NEXUS_DOCKER_PROXY_PORT}",
+    "127.0.0.1:${NEXUS_DOCKER_PROXY_PORT}"
+  ]
 }
 
 Then restart Docker:

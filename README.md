@@ -6,23 +6,24 @@ A fully automated Jenkins setup with a controller, an inbound WebSocket agent, D
 
 - **jenkins-controller** — Jenkins LTS (JDK 21), JCasC, plugin bootstrap, Docker socket access
 - **jenkins-agent** — Inbound agent (JDK 21) with Docker CLI, **Buildx**, WebSocket, Docker socket access
-- **docker-registry** — Official Docker Registry v3 (HTTP, htpasswd auth) on port `5000`
-- **scripts/** — Bootstrap automation for agent secret and registry auth
+- **nexus** — Sonatype Nexus Repository OSS (Docker, Maven, npm) on ports `8081`–`8083`
+- **scripts/** — Bootstrap automation for Nexus, agent secret, and Buildx verification
 
 ```
 Host docker.sock
        │
        ├── jenkins-controller:8080 / :50000
        ├── jenkins-agent (WebSocket inbound)
-       └── docker-registry:5000 (push/pull via localhost:5000)
+       └── nexus:8081 (UI) / :8082 (Docker push) / :8083 (Docker Hub proxy)
 ```
 
 ## Prerequisites
 
 - Docker Engine with Compose v2
 - Access to `/var/run/docker.sock` (your user must be in the host `docker` group, or run with sufficient permissions)
-- Ports `8080`, `50000`, and `5000` available on the host
-- Host Docker configured for the local registry (see [Docker Registry](#docker-registry))
+- Ports `8080`, `50000`, `8081`, `8082`, and `8083` available on the host
+- ~2–4 GB RAM available for Nexus (first boot is slow)
+- Host Docker configured for Nexus Docker connectors (see [Nexus Repository](#nexus-repository))
 
 ## Quick Start
 
@@ -58,18 +59,20 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
 │   ├── agent-entrypoint.sh
 │   ├── docker-config/    # Buildx builder state (runtime, gitignored)
 │   └── workspace/        # Agent workspace (runtime, gitignored)
-├── registry/
-│   ├── auth/             # htpasswd (runtime, gitignored)
-│   └── data/             # Image layers (runtime, gitignored)
+├── nexus/
+│   └── data/             # Nexus blob store (runtime, gitignored)
 └── scripts/
     ├── setup.sh
     ├── wait-for-jenkins.sh
     ├── fetch-agent-secret.sh
-    ├── ensure-registry-auth.sh
+    ├── bootstrap-nexus.sh
+    ├── remove-legacy-registry.sh
+    ├── verify-nexus.sh
     ├── check-docker-insecure-registry.sh
     └── verify-buildx.sh
 ├── docs/
 │   ├── README.md         # Remote agent installation
+│   ├── nexus-repository.md
 │   └── docker-buildx.md  # Buildx pipelines and registry cache
 ```
 
@@ -87,11 +90,14 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
 | `JENKINS_SSH_KEY_COMMENT` | SSH key comment (required)                    | `jenkins@company.com` |
 | `JENKINS_SSH_KEY_PASSPHRASE` | SSH key passphrase (empty = none)          | empty          |
 | `JENKINS_SSH_KNOWN_HOSTS` | Git hostnames for `known_hosts` (space-separated) | `github.com gitlab.com bitbucket.org` |
-| `DOCKER_REGISTRY`      | Registry address for push/pull (use host port)     | `localhost:5000` |
-| `DOCKER_REGISTRY_PORT`   | Published registry port on the host                | `5000`         |
-| `REGISTRY_USER`          | Registry htpasswd username                       | `jenkins`      |
-| `REGISTRY_PASSWORD`      | Registry htpasswd password                       | `changeme`     |
-| `REGISTRY_AUTH_REALM`    | Registry auth realm string                       | `Registry Realm` |
+| `NEXUS_PORT`             | Nexus UI port                                    | `8081`         |
+| `NEXUS_DOCKER_PORT`      | Docker hosted connector (push target)              | `8082`         |
+| `NEXUS_DOCKER_PROXY_PORT`| Docker Hub proxy connector                       | `8083`         |
+| `NEXUS_URL`              | Nexus base URL (Maven/npm)                         | `http://localhost:8081` |
+| `NEXUS_ADMIN_PASSWORD`   | Nexus admin password                               | `changeme`     |
+| `DOCKER_REGISTRY`        | Docker push/pull address (hosted connector)        | `localhost:8082` |
+| `REGISTRY_USER`          | CI user for Docker/Maven/npm                       | `jenkins`      |
+| `REGISTRY_PASSWORD`      | CI user password                                   | `changeme`     |
 | `BUILDX_BUILDER`         | Buildx builder name bootstrapped on the agent    | `jenkins-ci`   |
 
 ## Docker Buildx
@@ -106,19 +112,32 @@ Verify Buildx after setup:
 ./scripts/verify-buildx.sh
 ```
 
-## Docker Registry
+## Nexus Repository
 
-The stack includes the official **Docker Registry v3** with htpasswd authentication. Image data is stored in `registry/data/`.
+The stack includes **Sonatype Nexus Repository OSS** with automated bootstrap for Docker, Maven, and npm repositories. Data is stored in `nexus/data/`.
 
-Because Jenkins uses the **host** Docker socket, push and pull must target **`localhost:5000`** (not the Compose service name `docker-registry`).
+| Connector | Port | Use |
+|-----------|------|-----|
+| UI | `8081` | Administration, Maven/npm HTTP |
+| Docker hosted | `8082` | CI image push/pull (`DOCKER_REGISTRY`) |
+| Docker Hub proxy | `8083` | Cached public image pulls |
+
+Full setup, Maven/npm URLs, and troubleshooting: **[docs/nexus-repository.md](docs/nexus-repository.md)**.
+
+Because Jenkins uses the **host** Docker socket, push and pull must target **`localhost:8082`** (not the Compose service name `nexus`).
 
 ### Host prerequisite
 
-Add the registry to the host Docker daemon insecure registries list (HTTP only):
+Add Nexus Docker connectors to the host insecure registries list (HTTP only):
 
 ```json
 {
-  "insecure-registries": ["localhost:5000", "127.0.0.1:5000"]
+  "insecure-registries": [
+    "localhost:8082",
+    "127.0.0.1:8082",
+    "localhost:8083",
+    "127.0.0.1:8083"
+  ]
 }
 ```
 
@@ -130,16 +149,17 @@ sudo systemctl restart docker
 
 Run `./scripts/check-docker-insecure-registry.sh` to verify the configuration.
 
-### Verify the registry
+### Verify Nexus
 
 ```bash
-curl -u jenkins:changeme http://localhost:5000/v2/
-curl -u jenkins:changeme http://localhost:5000/v2/_catalog
+./scripts/verify-nexus.sh
+curl -u admin:changeme http://localhost:8081/service/rest/v1/status
+docker login localhost:8082 -u jenkins -p changeme
 ```
 
 ### Jenkins credentials
 
-JCasC creates a global credential **`docker-registry-credentials`** (username/password from `REGISTRY_USER` / `REGISTRY_PASSWORD`). The global environment variable **`DOCKER_REGISTRY`** is available in all Pipelines.
+JCasC creates a global credential **`docker-registry-credentials`** (username/password from `REGISTRY_USER` / `REGISTRY_PASSWORD`). Global environment variables **`DOCKER_REGISTRY`** and **`NEXUS_URL`** are available in all Pipelines.
 
 ### Example Pipeline (buildx, cache, and push)
 
@@ -180,7 +200,7 @@ pipeline {
 }
 ```
 
-Back up `registry/data/` together with Jenkins data if you need to preserve pushed images.
+Back up `nexus/data/` together with Jenkins data if you need to preserve pushed images.
 
 ## SSH key
 
@@ -222,7 +242,7 @@ You can also copy the secret manually from **Manage Jenkins → Nodes → docker
 
 ### Backup
 
-Back up `controller/home/`, `controller/ssh/`, and `registry/data/` to preserve jobs, credentials, SSH keys, and registry images.
+Back up `controller/home/`, `controller/ssh/`, and `nexus/data/` to preserve jobs, credentials, SSH keys, and Nexus artifacts.
 
 ## Example Pipeline
 
@@ -272,7 +292,11 @@ On the first start, Jenkins installs plugins from `controller/plugins.txt`. This
 
 ### Registry push fails (HTTP / insecure)
 
-Ensure `/etc/docker/daemon.json` lists `localhost:5000` under `insecure-registries` and Docker has been restarted. Run `./scripts/check-docker-insecure-registry.sh`.
+Ensure `/etc/docker/daemon.json` lists `localhost:8082` and `localhost:8083` under `insecure-registries` and Docker has been restarted. Run `./scripts/check-docker-insecure-registry.sh`.
+
+### Nexus not healthy
+
+First boot can take 2–3 minutes. Check logs: `docker compose logs nexus`. Re-run bootstrap: `./scripts/bootstrap-nexus.sh`.
 
 ### Buildx missing or builder not found
 

@@ -1,27 +1,25 @@
 
 services:
-  registry:
-    image: registry:3
-    container_name: docker-registry
+  nexus:
+    image: sonatype/nexus3:3.68.1
+    container_name: nexus
     restart: unless-stopped
     ports:
-      - "${DOCKER_REGISTRY_PORT:-5000}:5000"
-    environment:
-      REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY: /var/lib/registry
-      REGISTRY_AUTH: htpasswd
-      REGISTRY_AUTH_HTPASSWD_REALM: ${REGISTRY_AUTH_REALM:-Registry Realm}
-      REGISTRY_AUTH_HTPASSWD_PATH: /auth/htpasswd
+      - "${NEXUS_PORT:-8081}:8081"
+      - "${NEXUS_DOCKER_PORT:-8082}:8082"
+      - "${NEXUS_DOCKER_PROXY_PORT:-8083}:8083"
     volumes:
-      - ./registry/data:/var/lib/registry
-      - ./registry/auth:/auth:ro
+      - ./nexus/data:/nexus-data
+    environment:
+      INSTALL4J_ADD_VM_PARAMS: "-Xms1g -Xmx2g -XX:MaxDirectMemorySize=2g -Djava.util.prefs.userRoot=/nexus-data/javaprefs"
     networks:
       - jenkins
     healthcheck:
-      test: ["CMD-SHELL", "wget -S -O /dev/null http://localhost:5000/v2/ 2>&1 | grep -q 'HTTP/1.[01] 401'"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
+      test: ["CMD", "curl", "-f", "http://localhost:8081/service/rest/v1/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
 
   jenkins-controller:
     build:
@@ -34,7 +32,7 @@ services:
     hostname: jenkins-controller
 
     depends_on:
-      registry:
+      nexus:
         condition: service_healthy
 
     ports:
@@ -51,7 +49,8 @@ services:
       JENKINS_SSH_KEY_COMMENT: ${JENKINS_SSH_KEY_COMMENT}
       JENKINS_SSH_KEY_PASSPHRASE: ${JENKINS_SSH_KEY_PASSPHRASE:-}
       JENKINS_SSH_KNOWN_HOSTS: ${JENKINS_SSH_KNOWN_HOSTS:-github.com gitlab.com bitbucket.org}
-      DOCKER_REGISTRY: ${DOCKER_REGISTRY:-localhost:5000}
+      DOCKER_REGISTRY: ${DOCKER_REGISTRY:-localhost:8082}
+      NEXUS_URL: ${NEXUS_URL:-http://localhost:8081}
       REGISTRY_USER: ${REGISTRY_USER}
       REGISTRY_PASSWORD: ${REGISTRY_PASSWORD}
 
@@ -93,7 +92,7 @@ services:
       JENKINS_SECRET: ${JENKINS_AGENT_SECRET}
       JENKINS_AGENT_NAME: docker-agent
       JENKINS_WEB_SOCKET: "true"
-      DOCKER_REGISTRY: ${DOCKER_REGISTRY:-localhost:5000}
+      DOCKER_REGISTRY: ${DOCKER_REGISTRY:-localhost:8082}
       BUILDX_BUILDER: ${BUILDX_BUILDER:-jenkins-ci}
 
     volumes:
