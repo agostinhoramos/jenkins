@@ -87,6 +87,7 @@ Most agent requirements are **automated** by this repository:
 | Requirement | How it is handled |
 |-------------|-------------------|
 | Docker CLI | Installed in [`agent/Dockerfile`](../agent/Dockerfile) |
+| Docker Compose | `docker-compose-plugin` in agent image (`docker compose`) |
 | Docker Buildx | `docker-buildx-plugin` in agent image |
 | Buildx builder (default `jenkins-ci`) | Bootstrapped by [`agent/agent-entrypoint.sh`](../agent/agent-entrypoint.sh) on agent start |
 | Docker socket | Mounted from host in [`docker-compose.yml`](../docker-compose.yml) |
@@ -102,6 +103,7 @@ BUILDX_BUILDER=jenkins-ci
 ### Manual verification
 
 ```bash
+docker exec jenkins-agent docker compose version
 docker exec jenkins-agent docker buildx version
 docker exec jenkins-agent docker buildx ls
 ./scripts/verify-buildx.sh

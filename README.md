@@ -109,7 +109,7 @@ Change `JENKINS_ADMIN_PASSWORD` in `.env` before running setup in any non-local 
 
 ## Docker Buildx
 
-The agent image includes Docker Buildx and bootstraps the configured builder (default `jenkins-ci`) on start. Use Buildx in Pipelines for BuildKit features, multi-stage builds, and registry layer cache.
+The agent image includes Docker CLI, **Docker Compose** (`docker compose`), and Buildx. The configured builder (default `jenkins-ci`) is bootstrapped on start. Use Buildx in Pipelines for BuildKit features, multi-stage builds, and registry layer cache.
 
 Full setup, cache behaviour, and troubleshooting: **[docs/docker-buildx.md](docs/docker-buildx.md)**.
 

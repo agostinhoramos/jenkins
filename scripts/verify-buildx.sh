@@ -17,8 +17,10 @@ if ! docker ps --format '{{.Names}}' | grep -qx "${CONTAINER}"; then
   exit 1
 fi
 
-echo "Verifying Docker Buildx in ${CONTAINER}..."
+echo "Verifying Docker CLI in ${CONTAINER}..."
 
+docker exec "${CONTAINER}" docker --version
+docker exec "${CONTAINER}" docker compose version
 docker exec "${CONTAINER}" docker buildx version
 
 if ! docker exec "${CONTAINER}" docker buildx ls | grep -q "${BUILDX_BUILDER}"; then
